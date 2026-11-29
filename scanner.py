@@ -114,6 +114,7 @@ class Finding:
     recommendation: str
     host_ip: str
     port: Optional[int] = None
+    service: str = ""   # e.g. "ssh (OpenSSH 9.6)", for the technical details view
 
 
 @dataclass
@@ -163,6 +164,9 @@ class ScanResult:
     def grade(self) -> str:
         s = self.score
         return "A" if s >= 90 else "B" if s >= 75 else "C" if s >= 60 else "D" if s >= 40 else "F"
+
+    def findings_for(self, ip: str) -> list[Finding]:
+        return [f for f in self.findings if f.host_ip == ip]
 
     def to_dict(self) -> dict:
         data = asdict(self)
@@ -342,6 +346,11 @@ RULES: list[Rule] = [
 ]
 
 
+def _service_label(service: Service) -> str:
+    detail = " ".join(p for p in (service.product, service.version) if p)
+    return f"{service.name} ({detail})" if detail else service.name
+
+
 def analyze_host(host: Host) -> list[Finding]:
     """Turn a host's open services into plain-English findings."""
     findings: list[Finding] = []
@@ -353,7 +362,8 @@ def analyze_host(host: Host) -> list[Finding]:
             if rule.matches(service, host) and rule.title not in seen_titles:
                 seen_titles.add(rule.title)
                 findings.append(Finding(rule.severity, rule.title, rule.explanation,
-                                        rule.recommendation, host.ip, service.port))
+                                        rule.recommendation, host.ip, service.port,
+                                        _service_label(service)))
 
     # Router admin page without HTTPS.
     if host.is_gateway and 80 in open_ports and 443 not in open_ports:
