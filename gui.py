@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
+import llm
 import scanner
 from scanner import Finding, Host, ScanProfile, ScanResult, Severity
 
@@ -60,6 +61,13 @@ QProgressBar::chunk {{ background: {COLORS['accent']}; border-radius: 3px; }}
 #findingTitle {{ font-weight: 500; }}
 #detailBox {{ background: #f9fafb; border-radius: 8px; }}
 #detailHeading {{ font-weight: 600; font-size: 13px; }}
+#helpButton {{
+    background: white; color: {COLORS['accent']}; border: 1px solid {COLORS['accent']};
+    border-radius: 8px; padding: 7px 14px; font-weight: 600;
+}}
+#helpButton:hover {{ background: {COLORS['accent']}; color: white; }}
+#helpButton:disabled {{ color: {COLORS['muted']}; border-color: {COLORS['border']}; background: white; }}
+#helpText {{ background: white; border: 1px solid {COLORS['border']}; border-radius: 8px; padding: 10px 14px; }}
 #techBox {{ font-family: Menlo, Consolas, monospace; font-size: 12px; color: {COLORS['muted']}; }}
 #scoreBox {{ background: {COLORS['bg']}; border-radius: 10px; }}
 #grade {{ font-size: 44px; font-weight: 700; }}
@@ -120,6 +128,82 @@ def issue_count(findings: list[Finding]) -> int:
     return sum(1 for f in findings if f.severity != Severity.INFO)
 
 
+class FixHelper(QWidget):
+    """'Show me how to fix this' button that streams step-by-step help from the local LLM."""
+    text_arrived = Signal(str)
+    done = Signal()
+    failed = Signal(str)
+
+    def __init__(self, finding: Finding, host: Host):
+        super().__init__()
+        self.finding, self.host = finding, host
+        self.answer = ""
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 6, 0, 0)
+        layout.setSpacing(8)
+
+        self.button = QPushButton("Show me how to fix this, step by step")
+        self.button.setObjectName("helpButton")
+        self.button.setCursor(Qt.PointingHandCursor)
+        self.button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.button.clicked.connect(self.start)
+        layout.addWidget(self.button)
+
+        self.output = label("", "helpText", wrap=True)
+        self.output.setTextFormat(Qt.MarkdownText)
+        self.output.hide()
+        layout.addWidget(self.output)
+
+        self.text_arrived.connect(self._on_text)
+        self.done.connect(self._on_done)
+        self.failed.connect(self._on_failed)
+
+    def start(self):
+        self.answer = ""
+        self.button.setEnabled(False)
+        self.button.setText("Writing instructions...")
+        self.output.setText("*Thinking... the first answer can take up to a minute "
+                            "while the AI model loads.*")
+        self.output.show()
+        # A plain daemon thread so closing the window never waits on the model.
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):  # background thread: only emit signals from here
+        try:
+            llm.explain_finding(self.finding, self.host, on_text=self.text_arrived.emit)
+            self.done.emit()
+        except llm.LLMError as exc:
+            self.failed.emit(str(exc))
+        except Exception as exc:
+            self.failed.emit(f"Something went wrong getting help: {exc}")
+
+    def _show(self, text: str):
+        self.output.setText(text)
+        # Qt doesn't re-measure wrapped text in nested layouts on its own, so ask
+        # every parent to recalculate; otherwise the answer gets cut off.
+        widget = self.output
+        while widget is not None:
+            if widget.layout() is not None:
+                widget.layout().invalidate()
+            widget.updateGeometry()
+            widget = widget.parentWidget()
+
+    def _on_text(self, text: str):
+        self.answer += text
+        self._show(self.answer)
+
+    def _on_done(self):
+        self._show(self.answer + "\n\n*Written by an AI model. Double-check "
+                            "with your device's manual if something doesn't match.*")
+        self.button.setText("Ask again")
+        self.button.setEnabled(True)
+
+    def _on_failed(self, message: str):
+        self._show(message)
+        self.button.setText("Try again")
+        self.button.setEnabled(True)
+
+
 class FindingRow(QWidget):
     """One issue. Click to show the explanation, advice and technical details."""
 
@@ -153,6 +237,7 @@ class FindingRow(QWidget):
         box.addSpacing(4)
         box.addWidget(label("What to do", "detailHeading"))
         box.addWidget(label(finding.recommendation, wrap=True))
+        box.addWidget(FixHelper(finding, host))
         box.addSpacing(4)
         box.addWidget(label("Technical details", "detailHeading"))
         box.addWidget(label(self._technical(finding, host), "techBox", wrap=True))
