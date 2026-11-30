@@ -48,6 +48,10 @@ Write step-by-step instructions to fix it:
   and never invent exact menu names you are not sure of.
 - Tell them how to check that the fix worked.
 - If a step could cut off internet access or lock them out, warn them before that step.
+- Never tell them to repeat steps in a loop. If something might not work, say what
+  that most likely means and what to do instead.
+- Only include commands you are certain are correct. Prefer settings screens and
+  apps over typed commands for anyone who isn't already using a terminal.
 - End with one line on where to get help if they get stuck (for example the
   manufacturer's support website or manual).
 - Keep it under 250 words. Use Markdown for the numbered list. No other headings.
@@ -86,6 +90,11 @@ def build_prompt(finding: Finding, host: Host) -> str:
             f"{finding.product} {finding.current_version} to {finding.latest_version}. "
             "On devices like routers, cameras and printers this usually means a firmware "
             "update; on computers it usually means installing system updates.",
+            "Important: normal updates often can't reach the newest version when the "
+            "device's operating system or firmware is several years old. Explain that if "
+            "the version is still old after updating, the operating system itself needs "
+            "upgrading to a newer release (or the device may no longer get updates and "
+            "should be replaced), and suggest getting help for that step.",
         ]
     else:
         lines += [
