@@ -74,15 +74,30 @@ def build_prompt(finding: Finding, host: Host) -> str:
         "",
         f"Problem found: {finding.title}",
         f"Why it matters: {finding.explanation}",
-        "Current situation: " + (
-            f"the service '{finding.service}' is reachable on network port {finding.port}."
-            if finding.service and finding.port else
-            f"network port {finding.port} is open." if finding.port else
-            "see the problem above."),
-        f"Goal: {finding.recommendation}",
-        "",
-        "Give me step-by-step instructions to get from the current situation to the goal.",
     ]
+    if finding.latest_version:
+        lines += [
+            f"Current situation: the device runs {finding.product} version "
+            f"{finding.current_version} (network port {finding.port}).",
+            f"Goal: update {finding.product} from version {finding.current_version} "
+            f"to version {finding.latest_version} or newer.",
+            "",
+            f"Give me step-by-step instructions on how to update this {device} from "
+            f"{finding.product} {finding.current_version} to {finding.latest_version}. "
+            "On devices like routers, cameras and printers this usually means a firmware "
+            "update; on computers it usually means installing system updates.",
+        ]
+    else:
+        lines += [
+            "Current situation: " + (
+                f"the service '{finding.service}' is reachable on network port {finding.port}."
+                if finding.service and finding.port else
+                f"network port {finding.port} is open." if finding.port else
+                "see the problem above."),
+            f"Goal: {finding.recommendation}",
+            "",
+            "Give me step-by-step instructions to get from the current situation to the goal.",
+        ]
     return "\n".join(lines)
 
 

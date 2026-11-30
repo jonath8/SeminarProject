@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<!--
+  Demo home network for Network Check's dry-run (demo) mode.
+  This is a made-up scan in nmap's XML format: the same format nmap writes
+  with its XML output option (see the args attribute below).
+  Edit it freely. It is re-read every time you press "Scan Now".
+  Up to date:    MacBook, iPhone, home server, Sonos speaker, Nest thermostat
+  Needs updates: router (old firmware), media box (old Raspberry Pi OS)
+  Note: XML comments may not contain two hyphens in a row.
+-->
+<nmaprun scanner="nmap" args="nmap -sV -O -T4 --top-ports 1000 -oX demo_network.xml 192.168.1.0/24" start="1764528600" startstr="Sun Nov 30 10:50:00 2025" version="7.95" xmloutputversion="1.05">
+<scaninfo type="syn" protocol="tcp" numservices="1000" services="1-1000"/>
+<verbose level="0"/>
+<debugging level="0"/>
+
+<host starttime="1764528604" endtime="1764528671">
+  <status state="up" reason="arp-response" reason_ttl="0"/>
+  <address addr="192.168.1.1" addrtype="ipv4"/>
+  <address addr="A0:40:A0:5C:21:8E" addrtype="mac" vendor="Netgear"/>
+  <hostnames><hostname name="routerlogin.lan" type="PTR"/></hostnames>
+  <ports>
+    <extraports state="closed" count="996"><extrareasons reason="reset" count="996"/></extraports>
+    <port protocol="tcp" portid="53"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="domain" product="dnsmasq" version="2.85" method="probed" conf="10"/></port>
+    <port protocol="tcp" portid="80"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="http" product="lighttpd" version="1.4.59" extrainfo="Netgear R7000 admin page" method="probed" conf="10"/></port>
+    <port protocol="tcp" portid="1900"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="upnp" product="MiniUPnP" version="2.1" extrainfo="Linux 2.6.36.4brcmarm; UPnP 1.1" method="probed" conf="10"/></port>
+    <port protocol="tcp" portid="5000"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="upnp" product="MiniUPnP" version="2.1" method="probed" conf="10"/></port>
+  </ports>
+  <os><osmatch name="Linux 2.6.32 - 3.10" accuracy="96" line="56000"/></os>
+</host>
+
+<host starttime="1764528604" endtime="1764528652">
+  <status state="up" reason="arp-response" reason_ttl="0"/>
+  <address addr="192.168.1.10" addrtype="ipv4"/>
+  <address addr="3C:22:FB:9A:4D:01" addrtype="mac" vendor="Apple"/>
+  <hostnames><hostname name="Jordans-MacBook-Air.lan" type="PTR"/></hostnames>
+  <ports>
+    <extraports state="filtered" count="1000"><extrareasons reason="no-response" count="1000"/></extraports>
+  </ports>
+  <os><osmatch name="Apple macOS 15 (Sequoia)" accuracy="93" line="7400"/></os>
+</host>
+
+<host starttime="1764528604" endtime="1764528655">
+  <status state="up" reason="arp-response" reason_ttl="0"/>
+  <address addr="192.168.1.14" addrtype="ipv4"/>
+  <address addr="F0:5C:77:13:B8:6A" addrtype="mac" vendor="Apple"/>
+  <hostnames><hostname name="Jordans-iPhone.lan" type="PTR"/></hostnames>
+  <ports>
+    <extraports state="closed" count="999"><extrareasons reason="reset" count="999"/></extraports>
+    <port protocol="tcp" portid="62078"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="iphone-sync" product="Apple iPhone sync" method="probed" conf="10"/></port>
+  </ports>
+  <os><osmatch name="Apple iOS 18" accuracy="95" line="5100"/></os>
+</host>
+
+<host starttime="1764528604" endtime="1764528660">
+  <status state="up" reason="arp-response" reason_ttl="0"/>
+  <address addr="192.168.1.20" addrtype="ipv4"/>
+  <address addr="D8:3A:DD:47:0C:92" addrtype="mac" vendor="Raspberry Pi Trading"/>
+  <hostnames><hostname name="homeserver.lan" type="PTR"/></hostnames>
+  <ports>
+    <extraports state="closed" count="998"><extrareasons reason="reset" count="998"/></extraports>
+    <port protocol="tcp" portid="22"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="ssh" product="OpenSSH" version="10.2p1 Debian 2" extrainfo="protocol 2.0" ostype="Linux" method="probed" conf="10"/></port>
+    <port protocol="tcp" portid="443"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="https" product="nginx" version="1.28.0" tunnel="ssl" method="probed" conf="10"/></port>
+  </ports>
+  <os><osmatch name="Linux 6.1 - 6.12" accuracy="97" line="64000"/></os>
+</host>
+
+<host starttime="1764528604" endtime="1764528668">
+  <status state="up" reason="arp-response" reason_ttl="0"/>
+  <address addr="192.168.1.23" addrtype="ipv4"/>
+  <address addr="2C:AA:8E:44:55:66" addrtype="mac" vendor="Wyze Labs"/>
+  <hostnames><hostname name="WyzeCam-Porch.lan" type="PTR"/></hostnames>
+  <ports>
+    <extraports state="closed" count="998"><extrareasons reason="reset" count="998"/></extraports>
+    <port protocol="tcp" portid="80"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="http" product="GoAhead WebServer" method="probed" conf="10"/></port>
+    <port protocol="tcp" portid="554"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="rtsp" product="Wyze camera rtspd" method="probed" conf="10"/></port>
+  </ports>
+</host>
+
+<host starttime="1764528604" endtime="1764528666">
+  <status state="up" reason="arp-response" reason_ttl="0"/>
+  <address addr="192.168.1.31" addrtype="ipv4"/>
+  <address addr="3C:52:82:77:88:99" addrtype="mac" vendor="HP"/>
+  <hostnames><hostname name="HP-OfficeJet-9010.lan" type="PTR"/></hostnames>
+  <ports>
+    <extraports state="closed" count="996"><extrareasons reason="reset" count="996"/></extraports>
+    <port protocol="tcp" portid="80"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="http" product="HP HTTP Server" extrainfo="HP OfficeJet Pro 9010 series" method="probed" conf="10"/></port>
+    <port protocol="tcp" portid="443"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="https" product="HP HTTP Server" tunnel="ssl" method="probed" conf="10"/></port>
+    <port protocol="tcp" portid="631"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="ipp" product="HP OfficeJet ipp" method="probed" conf="10"/></port>
+    <port protocol="tcp" portid="9100"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="jetdirect" method="table" conf="3"/></port>
+  </ports>
+</host>
+
+<host starttime="1764528604" endtime="1764528669">
+  <status state="up" reason="arp-response" reason_ttl="0"/>
+  <address addr="192.168.1.44" addrtype="ipv4"/>
+  <address addr="B0:7B:25:3E:91:C4" addrtype="mac" vendor="Dell"/>
+  <hostnames><hostname name="family-pc.lan" type="PTR"/></hostnames>
+  <ports>
+    <extraports state="filtered" count="997"><extrareasons reason="no-response" count="997"/></extraports>
+    <port protocol="tcp" portid="135"><state state="open" reason="syn-ack" reason_ttl="128"/><service name="msrpc" product="Microsoft Windows RPC" ostype="Windows" method="probed" conf="10"/></port>
+    <port protocol="tcp" portid="139"><state state="open" reason="syn-ack" reason_ttl="128"/><service name="netbios-ssn" product="Microsoft Windows netbios-ssn" ostype="Windows" method="probed" conf="10"/></port>
+    <port protocol="tcp" portid="445"><state state="open" reason="syn-ack" reason_ttl="128"/><service name="microsoft-ds" method="probed" conf="3"/></port>
+  </ports>
+  <os><osmatch name="Microsoft Windows 11 23H2" accuracy="94" line="80000"/></os>
+</host>
+
+<host starttime="1764528604" endtime="1764528674">
+  <status state="up" reason="arp-response" reason_ttl="0"/>
+  <address addr="192.168.1.52" addrtype="ipv4"/>
+  <address addr="B8:27:EB:12:34:56" addrtype="mac" vendor="Raspberry Pi Foundation"/>
+  <hostnames><hostname name="media-box.lan" type="PTR"/></hostnames>
+  <ports>
+    <extraports state="closed" count="995"><extrareasons reason="reset" count="995"/></extraports>
+    <port protocol="tcp" portid="22"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="ssh" product="OpenSSH" version="8.4p1 Debian 5+deb11u3" extrainfo="protocol 2.0" ostype="Linux" method="probed" conf="10"/></port>
+    <port protocol="tcp" portid="80"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="http" product="Apache httpd" version="2.4.54" extrainfo="(Debian)" method="probed" conf="10"/></port>
+    <port protocol="tcp" portid="139"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="netbios-ssn" product="Samba smbd" version="4.13.13-Debian" extrainfo="workgroup: WORKGROUP" method="probed" conf="10"/></port>
+    <port protocol="tcp" portid="445"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="netbios-ssn" product="Samba smbd" version="4.13.13-Debian" extrainfo="workgroup: WORKGROUP" method="probed" conf="10"/></port>
+    <port protocol="tcp" portid="8096"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="http" product="Jellyfin media server" method="probed" conf="10"/></port>
+  </ports>
+  <os><osmatch name="Linux 5.10" accuracy="95" line="63000"/></os>
+</host>
+
+<host starttime="1764528604" endtime="1764528658">
+  <status state="up" reason="arp-response" reason_ttl="0"/>
+  <address addr="192.168.1.60" addrtype="ipv4"/>
+  <address addr="48:A6:B8:2F:70:15" addrtype="mac" vendor="Sonos"/>
+  <hostnames><hostname name="Sonos-LivingRoom.lan" type="PTR"/></hostnames>
+  <ports>
+    <extraports state="closed" count="999"><extrareasons reason="reset" count="999"/></extraports>
+    <port protocol="tcp" portid="1400"><state state="open" reason="syn-ack" reason_ttl="64"/><service name="http" product="Sonos speaker http config" method="probed" conf="10"/></port>
+  </ports>
+</host>
+
+<host starttime="1764528604" endtime="1764528650">
+  <status state="up" reason="arp-response" reason_ttl="0"/>
+  <address addr="192.168.1.75" addrtype="ipv4"/>
+  <address addr="64:16:66:A1:3B:2E" addrtype="mac" vendor="Nest Labs"/>
+  <hostnames><hostname name="Nest-Thermostat.lan" type="PTR"/></hostnames>
+  <ports>
+    <extraports state="closed" count="1000"><extrareasons reason="reset" count="1000"/></extraports>
+  </ports>
+</host>
+
+<runstats>
+  <finished time="1764528674" timestr="Sun Nov 30 10:51:14 2025" summary="Nmap done at Sun Nov 30 10:51:14 2025; 256 IP addresses (10 hosts up) scanned in 74.21 seconds" elapsed="74.21" exit="success"/>
+  <hosts up="10" down="246" total="256"/>
+</runstats>
+</nmaprun>

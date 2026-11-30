@@ -28,9 +28,12 @@ import re
 import socket
 import subprocess
 import threading
+import time
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
+from pathlib import Path
 from enum import Enum
 from typing import Callable, Optional
 
@@ -115,6 +118,10 @@ class Finding:
     host_ip: str
     port: Optional[int] = None
     service: str = ""   # e.g. "ssh (OpenSSH 9.6)", for the technical details view
+    # Filled in for outdated-software findings, e.g. "OpenSSH", "8.4", "10.2".
+    product: str = ""
+    current_version: str = ""
+    latest_version: str = ""
 
 
 @dataclass
@@ -156,9 +163,17 @@ class ScanResult:
 
     @property
     def score(self) -> int:
-        """0-100 security score, higher is better."""
-        penalty = {Severity.HIGH: 25, Severity.MEDIUM: 10, Severity.LOW: 3, Severity.INFO: 0}
-        return max(0, 100 - sum(penalty[f.severity] for f in self.findings))
+        """0-100 security score, higher is better.
+
+        Each issue removes a percentage of the remaining score, so the score
+        drops quickly for serious issues but a typical home network with a
+        handful of small ones doesn't bottom out at zero.
+        """
+        keep = {Severity.HIGH: 0.80, Severity.MEDIUM: 0.93, Severity.LOW: 0.98, Severity.INFO: 1.0}
+        score = 100.0
+        for finding in self.findings:
+            score *= keep[finding.severity]
+        return round(score)
 
     @property
     def grade(self) -> str:
@@ -328,7 +343,7 @@ RULES: list[Rule] = [
           "provider. Flaws in this service have been used to take over routers.",
           "Make sure your router's firmware is up to date. Ask your provider if it can be turned off.",
           ports=(7547,), gateway_only=True),
-    _rule(Severity.LOW, "Windows file sharing is turned on",
+    _rule(Severity.LOW, "File sharing (SMB) is turned on",
           "This device shares files or printers using SMB. That's normal for shared folders, "
           "but older versions have had serious security flaws.",
           "If you don't share files from this device, turn sharing off. Otherwise keep the "
@@ -344,6 +359,81 @@ RULES: list[Rule] = [
           "This is normal at home. Keep the printer's firmware up to date.",
           ports=(9100, 515), names=("jetdirect", "printer")),
 ]
+
+
+# --------------------------------------------------------------------------
+# Outdated software
+# --------------------------------------------------------------------------
+
+LATEST_VERSIONS_FILE = Path(__file__).parent / "data" / "latest_versions.json"
+
+
+def load_latest_versions(path: Path = LATEST_VERSIONS_FILE) -> dict[str, str]:
+    try:
+        data = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return {}
+    return {k.lower(): v for k, v in data.items() if not k.startswith("_")}
+
+
+LATEST_VERSIONS = load_latest_versions()
+
+
+def parse_version(text: str) -> Optional[tuple[int, ...]]:
+    """'8.4p1 Debian 5+deb11u3' -> (8, 4). None if there is no version number."""
+    match = re.match(r"\s*(\d+(?:\.\d+)*)", text or "")
+    return tuple(int(p) for p in match.group(1).split(".")) if match else None
+
+
+def _pad(a: tuple[int, ...], b: tuple[int, ...]):
+    width = max(len(a), len(b))
+    return a + (0,) * (width - len(a)), b + (0,) * (width - len(b))
+
+
+def outdated_severity(current: tuple[int, ...], latest: tuple[int, ...]) -> Optional[Severity]:
+    """How far behind `current` is. None if it is up to date.
+
+    A whole major version behind is high risk, two or more minor versions is
+    medium, and anything smaller (patch releases) is low.
+    """
+    current, latest = _pad(current, latest)
+    if current >= latest:
+        return None
+    if current[0] < latest[0]:
+        return Severity.HIGH
+    if len(current) > 1 and latest[1] - current[1] >= 2:
+        return Severity.MEDIUM
+    return Severity.LOW
+
+
+def check_outdated(service: Service, host: Host,
+                   latest_versions: Optional[dict[str, str]] = None) -> Optional[Finding]:
+    latest_versions = LATEST_VERSIONS if latest_versions is None else latest_versions
+    product = service.product.lower()
+    current = parse_version(service.version)
+    if not product or current is None:
+        return None
+    for key, latest_text in latest_versions.items():
+        if not product.startswith(key):
+            continue
+        latest = parse_version(latest_text)
+        severity = outdated_severity(current, latest) if latest else None
+        if severity is None:
+            return None
+        shown_current = ".".join(map(str, current))
+        name = service.product
+        return Finding(
+            severity,
+            f"Outdated software: {name} {shown_current}",
+            f"This device runs {name} version {shown_current}, but version {latest_text} "
+            "is available. Older versions can have known security holes that attackers "
+            "look for. (Some Linux systems fix security holes without changing the version "
+            "number, so check for updates to be sure.)",
+            f"Update {name} from {shown_current} to {latest_text} or newer, usually by "
+            "installing the device's latest software or firmware update.",
+            host.ip, service.port, _service_label(service),
+            product=name, current_version=shown_current, latest_version=latest_text)
+    return None
 
 
 def _service_label(service: Service) -> str:
@@ -380,6 +470,12 @@ def analyze_host(host: Host) -> list[Finding]:
             "Your router has a settings page that can be opened from your network.",
             "Make sure the router's admin password has been changed from the factory default.",
             host.ip, min(open_ports & {80, 443, 8080, 8443})))
+
+    for service in host.open_services:
+        outdated = check_outdated(service, host)
+        if outdated and outdated.title not in seen_titles:
+            seen_titles.add(outdated.title)
+            findings.append(outdated)
 
     if len(open_ports) >= 15:
         findings.append(Finding(
@@ -425,12 +521,12 @@ def guess_device_type(host: Host) -> str:
         return "Chromecast / smart TV"
     if ports & {5000, 7000} and "apple" in host.vendor.lower():
         return "Apple TV / AirPlay device"
-    if ports & {135, 139, 445, 3389}:
-        return "Windows computer"
     vendor = host.vendor.lower()
     for keywords, label in _VENDOR_HINTS:
         if any(k in vendor for k in keywords):
             return label
+    if ports & {135, 139, 445, 3389}:
+        return "Windows computer"
     os_guess = host.os_guess.lower()
     for keyword, label in (("windows", "Windows computer"), ("mac os", "Mac"),
                            ("ios", "iPhone / iPad"), ("android", "Android device"),
@@ -473,6 +569,20 @@ def _merge(base: Host, detail: Host) -> Host:
     base.os_guess = detail.os_guess or base.os_guess
     base.services = detail.services
     return base
+
+
+def finish_result(result: ScanResult, hosts: list[Host], cancel_event: threading.Event,
+                  report: ProgressCallback) -> ScanResult:
+    """Guess device types, look for problems and sort everything."""
+    for host in hosts:
+        host.device_type = guess_device_type(host)
+        result.findings.extend(analyze_host(host))
+    result.hosts = sorted(hosts, key=lambda h: ipaddress.ip_address(h.ip))
+    result.findings.sort(key=lambda f: (f.severity.rank, ipaddress.ip_address(f.host_ip)))
+    result.cancelled = cancel_event.is_set()
+    result.finished_at = datetime.now().isoformat(timespec="seconds")
+    report(1.0, "Scan cancelled." if result.cancelled else "Scan complete.")
+    return result
 
 
 class NetworkScanner:
@@ -561,21 +671,117 @@ class NetworkScanner:
                     report(0.1 + 0.9 * done / max(total, 1),
                            f"Checked {done} of {total}: {host.display_name}")
 
-        for host in hosts.values():
-            host.device_type = guess_device_type(host)
-            result.findings.extend(analyze_host(host))
-
-        result.hosts = sorted(hosts.values(), key=lambda h: ipaddress.ip_address(h.ip))
-        result.findings.sort(key=lambda f: (f.severity.rank, ipaddress.ip_address(f.host_ip)))
-        result.cancelled = cancel_event.is_set()
-        result.finished_at = datetime.now().isoformat(timespec="seconds")
-        report(1.0, "Scan cancelled." if result.cancelled else "Scan complete.")
-        return result
+        return finish_result(result, list(hosts.values()), cancel_event, report)
 
     def _scan_unless_cancelled(self, ip, profile, cancel_event) -> Optional[Host]:
         if cancel_event.is_set():
             return None
         return self.scan_host(ip, profile)
+
+
+# --------------------------------------------------------------------------
+# Dry run (demo mode): analyze a saved nmap scan instead of a live network
+# --------------------------------------------------------------------------
+
+DEFAULT_DEMO_FILE = Path(__file__).parent / "sample_data" / "demo_network.xml"
+
+
+def parse_nmap_xml(text: str) -> tuple[str, list[Host]]:
+    """Read nmap's XML output (nmap -oX). Returns (network, hosts that were up)."""
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ScannerError(f"The scan file isn't valid nmap XML: {exc}") from exc
+    if root.tag != "nmaprun":
+        raise ScannerError("The scan file isn't an nmap XML file.")
+
+    targets = [a for a in root.get("args", "").split() if "/" in a and a[0].isdigit()]
+    network = targets[-1] if targets else "saved scan"
+
+    hosts = []
+    for node in root.iter("host"):
+        status = node.find("status")
+        if status is not None and status.get("state") != "up":
+            continue
+        host = Host(ip="")
+        for addr in node.findall("address"):
+            if addr.get("addrtype") == "ipv4":
+                host.ip = addr.get("addr", "")
+            elif addr.get("addrtype") == "mac":
+                host.mac = addr.get("addr", "")
+                host.vendor = addr.get("vendor", "")
+        if not host.ip:
+            continue
+        name = node.find("hostnames/hostname")
+        if name is not None:
+            host.hostname = name.get("name", "")
+        osmatch = node.find("os/osmatch")
+        if osmatch is not None:
+            host.os_guess = osmatch.get("name", "")
+        for port in node.findall("ports/port"):
+            state = port.find("state")
+            svc = port.find("service")
+            svc = svc.attrib if svc is not None else {}
+            host.services.append(Service(
+                port=int(port.get("portid", 0)), protocol=port.get("protocol", "tcp"),
+                state=state.get("state", "") if state is not None else "",
+                name=svc.get("name", ""), product=svc.get("product", ""),
+                version=svc.get("version", ""), extra_info=svc.get("extrainfo", "")))
+        hosts.append(host)
+    return network, hosts
+
+
+class DryRunScanner:
+    """Same interface as NetworkScanner, but reads a saved nmap XML file.
+
+    Use it to demo the app without scanning a network you aren't allowed to
+    scan. The file is re-read on every scan, so you can edit it between runs.
+    The router is assumed to be the first address on the network (e.g. .1).
+    """
+
+    def __init__(self, path: str | Path = DEFAULT_DEMO_FILE, seconds_per_device: float = 0.6):
+        self.path = Path(path)
+        self.seconds_per_device = seconds_per_device
+        self.admin = True
+
+    def scan(self, network: Optional[str] = None,
+             profile: ScanProfile = ScanProfile.STANDARD,
+             progress: Optional[ProgressCallback] = None,
+             cancel_event: Optional[threading.Event] = None) -> ScanResult:
+        report = progress or (lambda fraction, message: None)
+        cancel_event = cancel_event or threading.Event()
+        try:
+            text = self.path.read_text()
+        except OSError as exc:
+            raise ScannerError(f"Couldn't open the demo scan file {self.path}: {exc.strerror}") from exc
+        file_network, hosts = parse_nmap_xml(text)
+        network = network or file_network
+
+        result = ScanResult(network=network, profile=f"{profile.label} (demo)",
+                            started_at=datetime.now().isoformat(timespec="seconds"),
+                            warnings=[f"Demo mode: these results come from the saved scan "
+                                      f"'{self.path.name}', not from a live network."])
+        try:
+            gateway = str(next(ipaddress.ip_network(network, strict=False).hosts()))
+        except ValueError:
+            gateway = None
+
+        report(0.0, f"Looking for devices on {network}...")
+        self._pause(1.5, cancel_event)
+        report(0.1, f"Found {len(hosts)} devices. Checking each one...")
+
+        for done, host in enumerate(hosts, start=1):
+            host.is_gateway = host.ip == gateway
+            if cancel_event.is_set():
+                host.services = []  # never reached, like an interrupted live scan
+                continue
+            self._pause(1, cancel_event)
+            report(0.1 + 0.9 * done / len(hosts), f"Checked {done} of {len(hosts)}: {host.display_name}")
+
+        return finish_result(result, hosts, cancel_event, report)
+
+    def _pause(self, devices: float, cancel_event: threading.Event):
+        cancel_event.wait(self.seconds_per_device * devices)
 
 
 # --------------------------------------------------------------------------
@@ -609,13 +815,17 @@ def main() -> None:
     parser.add_argument("-p", "--profile", choices=[p.name.lower() for p in ScanProfile],
                         default="standard")
     parser.add_argument("-o", "--output", help="save full results as JSON to this file")
+    parser.add_argument("--dry-run", nargs="?", const=str(DEFAULT_DEMO_FILE), metavar="XML_FILE",
+                        help="don't scan; analyze a saved nmap XML scan instead "
+                             "(default: the bundled demo network)")
     args = parser.parse_args()
 
     def show(fraction: float, message: str) -> None:
         print(f"[{fraction:4.0%}] {message}")
 
     try:
-        result = NetworkScanner().scan(args.target, ScanProfile[args.profile.upper()], show)
+        engine = DryRunScanner(args.dry_run) if args.dry_run else NetworkScanner()
+        result = engine.scan(args.target, ScanProfile[args.profile.upper()], show)
     except ScannerError as exc:
         raise SystemExit(f"Error: {exc}")
     except KeyboardInterrupt:

@@ -91,8 +91,8 @@ class ScoreTests(unittest.TestCase):
         result = scanner.ScanResult("n", "Quick", "t")
         self.assertEqual((result.score, result.grade), (100, "A"))
         result.findings = [scanner.Finding(Severity.HIGH, "t", "e", "r", "1.1.1.1")] * 2
-        self.assertEqual((result.score, result.grade), (50, "D"))
-        self.assertIn('"grade": "D"', result.to_json())
+        self.assertEqual((result.score, result.grade), (64, "C"))
+        self.assertIn('"grade": "C"', result.to_json())
 
 
 class FakePortScanner:
@@ -144,3 +144,73 @@ class FullScanTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VersionTests(unittest.TestCase):
+    def test_parse_version(self):
+        self.assertEqual(scanner.parse_version("8.4p1 Debian 5+deb11u3"), (8, 4))
+        self.assertEqual(scanner.parse_version("4.13.13-Debian"), (4, 13, 13))
+        self.assertIsNone(scanner.parse_version(""))
+
+    def test_severity_by_distance(self):
+        sev = scanner.outdated_severity
+        self.assertIsNone(sev((10, 2), (10, 2)))
+        self.assertIsNone(sev((10, 3), (10, 2)))
+        self.assertEqual(sev((8, 4), (10, 2)), Severity.HIGH)
+        self.assertEqual(sev((2, 1), (2, 3, 9)), Severity.MEDIUM)
+        self.assertEqual(sev((2, 4, 54), (2, 4, 65)), Severity.LOW)
+
+    def test_outdated_finding_has_from_and_to(self):
+        host = Host(ip="10.0.0.5")
+        svc = Service(22, "tcp", "open", "ssh", "OpenSSH", "8.4p1 Debian")
+        f = scanner.check_outdated(svc, host, {"openssh": "10.2"})
+        self.assertEqual((f.product, f.current_version, f.latest_version), ("OpenSSH", "8.4", "10.2"))
+        self.assertIsNone(scanner.check_outdated(
+            Service(22, "tcp", "open", "ssh", "OpenSSH", "10.2p1"), host, {"openssh": "10.2"}))
+        self.assertIsNone(scanner.check_outdated(
+            Service(80, "tcp", "open", "http", "Unknown thing", "1.0"), host, {"openssh": "10.2"}))
+
+
+class DryRunTests(unittest.TestCase):
+    def scan(self, path=scanner.DEFAULT_DEMO_FILE, cancel=None):
+        return scanner.DryRunScanner(path, seconds_per_device=0).scan(cancel_event=cancel)
+
+    def test_demo_file(self):
+        result = self.scan()
+        self.assertEqual(result.network, "192.168.1.0/24")
+        self.assertEqual(len(result.hosts), 10)
+        by_ip = {h.ip: h for h in result.hosts}
+        self.assertTrue(by_ip["192.168.1.1"].is_gateway)
+        self.assertEqual(by_ip["192.168.1.52"].device_type, "Raspberry Pi")
+
+        outdated = {f.host_ip for f in result.findings if f.latest_version}
+        self.assertEqual(outdated, {"192.168.1.1", "192.168.1.52"})
+        severities = {f.severity for f in result.findings if f.latest_version}
+        self.assertEqual(severities, {Severity.HIGH, Severity.MEDIUM, Severity.LOW})
+        clean = [h.ip for h in result.hosts if not result.findings_for(h.ip)]
+        self.assertGreaterEqual(len(clean), 3)
+        self.assertIn("Demo mode", result.warnings[0])
+
+    def test_file_is_reread_each_scan(self):
+        import tempfile, pathlib
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "scan.xml"
+            text = scanner.DEFAULT_DEMO_FILE.read_text()
+            path.write_text(text)
+            self.assertEqual(len(self.scan(path).hosts), 10)
+            first_host = text.index("<host ")
+            path.write_text(text[:first_host] + text[text.index("</host>") + 7:])
+            self.assertEqual(len(self.scan(path).hosts), 9)
+
+    def test_missing_and_bad_files(self):
+        with self.assertRaisesRegex(scanner.ScannerError, "Couldn't open"):
+            self.scan("/nonexistent/scan.xml")
+        with self.assertRaisesRegex(scanner.ScannerError, "valid nmap XML"):
+            scanner.parse_nmap_xml("<nmaprun><host>")
+
+    def test_cancel(self):
+        cancel = threading.Event()
+        cancel.set()
+        result = self.scan(cancel=cancel)
+        self.assertTrue(result.cancelled)
+        self.assertEqual(result.findings, [])

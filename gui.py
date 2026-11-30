@@ -2,7 +2,8 @@
 Desktop GUI for the network scanner.
 
     venv/bin/python gui.py          # normal use
-    venv/bin/python gui.py --demo   # sample results, no real scan (for demos/testing)
+    venv/bin/python gui.py --demo   # dry run: "scans" sample_data/demo_network.xml
+    venv/bin/python gui.py --demo my_scan.xml   # dry run with your own nmap XML file
 
 Layout: a sidebar with the "Scan Now" button, progress and the overall score,
 and a list of devices. Click a device to see its issues; click an issue to see
@@ -11,8 +12,11 @@ what it means, what to do about it, and the technical details.
 
 from __future__ import annotations
 
+import argparse
 import sys
 import threading
+from pathlib import Path
+from typing import Optional
 
 from PySide6.QtCore import QObject, Qt, QThread, Signal
 from PySide6.QtWidgets import (
@@ -336,14 +340,18 @@ class ScanWorker(QObject):
     finished = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, profile: ScanProfile, cancel_event: threading.Event):
+    def __init__(self, profile: ScanProfile, cancel_event: threading.Event,
+                 demo_file: Optional[Path] = None):
         super().__init__()
         self.profile = profile
         self.cancel_event = cancel_event
+        self.demo_file = demo_file
 
     def run(self):
         try:
-            result = scanner.NetworkScanner().scan(
+            engine = (scanner.DryRunScanner(self.demo_file) if self.demo_file
+                      else scanner.NetworkScanner())
+            result = engine.scan(
                 profile=self.profile, progress=self.progress.emit,
                 cancel_event=self.cancel_event)
             self.finished.emit(result)
@@ -358,9 +366,12 @@ class ScanWorker(QObject):
 # --------------------------------------------------------------------------
 
 class MainWindow(QMainWindow):
-    def __init__(self, profile: ScanProfile = ScanProfile.STANDARD):
+    def __init__(self, profile: ScanProfile = ScanProfile.STANDARD,
+                 demo_file: Optional[Path] = None):
+        """demo_file: an nmap XML file to read instead of scanning (dry-run mode)."""
         super().__init__()
         self.profile = profile
+        self.demo_file = demo_file
         self.thread: QThread | None = None
         self.worker: ScanWorker | None = None
         self.cancel_event = threading.Event()
@@ -391,6 +402,10 @@ class MainWindow(QMainWindow):
         col.addWidget(label("Network Check", "appTitle"))
         col.addWidget(label("Find out what's on your network and how to make it safer.",
                             "muted", wrap=True))
+        if self.demo_file:
+            demo = badge("Demo mode", COLORS["accent"])
+            demo.setToolTip(f"No real network is scanned. Results come from {self.demo_file}")
+            col.addWidget(demo)
         col.addSpacing(10)
 
         self.scan_button = QPushButton("Scan Now")
@@ -510,7 +525,7 @@ class MainWindow(QMainWindow):
     def start_scan(self):
         self.cancel_event = threading.Event()
         self.thread = QThread(self)
-        self.worker = ScanWorker(self.profile, self.cancel_event)
+        self.worker = ScanWorker(self.profile, self.cancel_event, self.demo_file)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
         self.worker.progress.connect(self.on_progress)
@@ -562,54 +577,17 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
 
-# --------------------------------------------------------------------------
-# Demo data (lets you try the GUI without scanning a real network)
-# --------------------------------------------------------------------------
-
-def demo_result() -> ScanResult:
-    def host(ip, ports, **kwargs):
-        h = Host(ip=ip, **kwargs)
-        h.services = [scanner.Service(p, "tcp", "open", n, prod, ver)
-                      for p, (n, prod, ver) in ports.items()]
-        h.device_type = scanner.guess_device_type(h)
-        return h
-
-    hosts = [
-        host("192.168.1.1", {80: ("http", "lighttpd", "1.4.59"), 1900: ("upnp", "MiniUPnP", "2.1"),
-                             53: ("domain", "dnsmasq", "2.85")},
-             is_gateway=True, mac="F4:92:BF:11:22:33", vendor="Netgear"),
-        host("192.168.1.10", {22: ("ssh", "OpenSSH", "9.6")}, hostname="jonathans-macbook.lan",
-             is_this_device=True, vendor="Apple"),
-        host("192.168.1.23", {23: ("telnet", "BusyBox telnetd", ""), 554: ("rtsp", "", ""),
-                              80: ("http", "GoAhead WebServer", "")},
-             mac="2C:AA:8E:44:55:66", vendor="Wyze Labs"),
-        host("192.168.1.31", {631: ("ipp", "CUPS", "2.4"), 9100: ("jetdirect", "", "")},
-             hostname="HP-LaserJet.lan", mac="3C:52:82:77:88:99", vendor="HP"),
-        host("192.168.1.44", {445: ("microsoft-ds", "Microsoft Windows SMB", ""),
-                              3389: ("ms-wbt-server", "Microsoft Terminal Services", "")},
-             hostname="family-pc.lan"),
-        host("192.168.1.52", {}, mac="B8:27:EB:12:34:56", vendor="Sonos, Inc."),
-    ]
-    for h in hosts:
-        h.device_type = scanner.guess_device_type(h)
-    result = ScanResult(network="192.168.1.0/24", profile="Standard",
-                        started_at="", finished_at="", hosts=hosts)
-    for h in hosts:
-        result.findings.extend(scanner.analyze_host(h))
-    result.findings.sort(key=lambda f: f.severity.rank)
-    result.warnings.append("This is sample data. No real scan was run.")
-    return result
-
-
 def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")  # consistent look on macOS, Windows and Linux
     app.setStyleSheet(STYLE)
-    window = MainWindow()
-    if "--demo" in sys.argv:
-        window.show_result(demo_result())
-        window.status.setText("Showing sample results.")
-        window.scan_button.setText("Scan Now")
+    parser = argparse.ArgumentParser(description="Network Check")
+    parser.add_argument("--demo", "--dry-run", nargs="?", const=str(scanner.DEFAULT_DEMO_FILE),
+                        metavar="XML_FILE", dest="demo",
+                        help="don't scan; read a saved nmap XML scan instead "
+                             "(default: the bundled demo network)")
+    args = parser.parse_args(sys.argv[1:])
+    window = MainWindow(demo_file=Path(args.demo) if args.demo else None)
     window.show()
     sys.exit(app.exec())
 

@@ -121,3 +121,12 @@ class GuiHelpTests(FakeServerTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VersionPromptTests(unittest.TestCase):
+    def test_update_from_x_to_y(self):
+        f = Finding(Severity.HIGH, "Outdated software: OpenSSH 8.4", "old", "update", "10.0.0.5",
+                    22, "ssh (OpenSSH 8.4p1)", product="OpenSSH",
+                    current_version="8.4", latest_version="10.2")
+        prompt = llm.build_prompt(f, Host(ip="10.0.0.5", device_type="Raspberry Pi"))
+        self.assertIn("update this Raspberry Pi from OpenSSH 8.4 to 10.2", prompt)

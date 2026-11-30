@@ -72,12 +72,18 @@ class ScanFlowTests(unittest.TestCase):
         self.assertIn("Nmap is not installed.", texts)
 
 
-class DemoTests(unittest.TestCase):
-    def test_demo_renders(self):
-        window = gui.MainWindow()
-        window.show_result(gui.demo_result())
-        self.assertEqual(len(cards(window)), 6)
-        self.assertEqual(window.grade_label.text(), "F")
+class DryRunGuiTests(unittest.TestCase):
+    def test_demo_scan_from_file(self):
+        window = gui.MainWindow(scanner.ScanProfile.QUICK, demo_file=scanner.DEFAULT_DEMO_FILE)
+        with mock.patch.object(scanner.DryRunScanner, "__init__",
+                               lambda self, path: (setattr(self, "path", path),
+                                                   setattr(self, "seconds_per_device", 0))[0]):
+            window.scan_button.click()
+            self.assertTrue(wait_for(lambda: window.thread is None))
+        self.assertEqual(len(cards(window)), 10)
+        texts = " ".join(w.text() for w in window.findChildren(gui.QLabel))
+        self.assertIn("Demo mode", texts)
+        self.assertIn("Outdated software: OpenSSH 8.4", texts)
 
 
 if __name__ == "__main__":
